@@ -256,7 +256,7 @@ body.dragging,body.dragging *{user-select:none;-webkit-user-select:none;cursor:g
 .mapv .attr{position:absolute;right:0;bottom:0;background:rgba(255,255,255,.85);color:#333;font-size:11px;padding:1px 6px;border-top-left-radius:6px}.mapv .attr a{color:#0b57d0}
 .rdstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:12px}
 .rs{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px}.rk{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}.rv{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
-.spl{display:grid;grid-template-columns:48px 1fr 56px 52px;gap:8px;align-items:center;font-size:13px;padding:3px 0}.spl .sb{height:10px;background:#232833;border-radius:99px;overflow:hidden}.spl .sb div{height:100%;border-radius:99px}
+.spl{display:grid;grid-template-columns:60px 1fr 56px 52px;gap:8px;align-items:center;font-size:13px;padding:3px 0}.spl .sb{height:10px;background:#232833;border-radius:99px;overflow:hidden}.spl .sb div{height:100%;border-radius:99px}
 
 .rec{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid #20242d;cursor:pointer;font-size:14px}.rec b{font-variant-numeric:tabular-nums}
 .lrmap{min-height:200px}
@@ -1735,7 +1735,7 @@ Object.assign(TILES,{
      const b10=bike.filter(x=>x.dist>=10000);if(b10.length){const bs=best(b10,x=>kmh(x.dist,x.mov),(a,b)=>a>b);L.push(["💨 Meilleure vitesse vélo (≥ 10 km)",fmtKmh(kmh(bs.dist,bs.mov))+" km/h"+(bs.ebike?" ⚡":""),bs])}}
    const dp=best(r,x=>x.gain,(a,b)=>a>b);if(dp.gain)L.push(["⛰ Plus gros dénivelé","+"+dp.gain+" m",dp]);
    const du=best(r,x=>x.mov,(a,b)=>a>b);L.push(["⏱ Plus longue durée",fmtHMS(du.mov),du]);
-   let bk=null;run.forEach(x=>(x.splits||[]).forEach(s=>{if(!bk||s[1]<bk[0])bk=[s[1],x]}));if(bk)L.push(["⚡ Meilleur kilomètre (course)",fmtPace(bk[0]),bk[1]]);
+   let bk=null;run.forEach(x=>(x.splits||[]).forEach(s=>{if(s[3])return;if(!bk||s[1]<bk[0])bk=[s[1],x]}));if(bk)L.push(["⚡ Meilleur kilomètre (course)",fmtPace(bk[0]),bk[1]]);
    const r3=run.filter(x=>x.dist>=3000);if(r3.length){const bp=best(r3,x=>x.mov/x.dist,(a,b)=>a<b);L.push(["🚀 Meilleure allure (≥ 3 km)",fmtPace(bp.mov/(bp.dist/1000))+" /km",bp])}
    el.innerHTML=L.map(l=>'<div class="rec" data-d="'+l[2].d+'"><span>'+l[0]+'</span><b>'+l[1]+'</b><span class="muted">'+new Date(l[2].d).toLocaleDateString("fr-FR",{day:"numeric",month:"short",year:"2-digit"})+'</span></div>').join("")+'<div class="muted" style="font-size:11px;margin-top:4px">Sur tout l\'historique. Touchez une ligne pour ouvrir la sortie.</div>';
    el.querySelectorAll(".rec").forEach(x=>x.onclick=()=>openRun(+x.dataset.d))}},
@@ -2127,7 +2127,7 @@ function exportPDF(){const D=exportData(),T=tables(D);if(!D.cur.length){toast("R
     P.rect(M-4,P.y-4,bw+8,bh+8,"#f3f4f7");P.poly(pts.map(q=>[ox+(q[0]-mnX)*sc,oy+(q[1]-mnY)*sc]),"#ff6a3d",2);
     const lx=M+bw+24;P.text(lx,P.y+10,"Dernière sortie : "+actName(last)+" du "+d2(last.d),{size:10,bold:1});
     [["Distance",fmtKm(last.dist)+" km"],["En mouvement",fmtHMS(last.mov)],[last.type==="bike"?"Vitesse moyenne":"Allure moyenne",perfTxt(last)],["Dénivelé","+"+last.gain+" m / −"+last.loss+" m"],["FC moy. / max",last.hr?last.hr.avg+" / "+last.hr.max+" bpm":"—"]].forEach((kv,i)=>{P.text(lx,P.y+30+i*16,kv[0],{size:9,color:mut});P.text(lx+110,P.y+30+i*16,kv[1],{size:9,bold:1})});
-    (last.splits||[]).slice(0,6).forEach((sp,i)=>P.text(lx+(i%3)*80,P.y+122+Math.floor(i/3)*14,"km "+sp[0]+" : "+(last.type==="bike"?fmtKmh(3600/sp[1])+" km/h":fmtPace(sp[1])),{size:8.5,color:mut}));
+    runSplits(last).slice(0,6).forEach((sp,i)=>P.text(lx+(i%3)*80,P.y+122+Math.floor(i/3)*14,splitLbl(sp)+" : "+(last.type==="bike"?fmtKmh(3600/splitSec(sp))+" km/h":fmtPace(splitSec(sp))),{size:8.5,color:mut}));
     P.y+=bh+20;if(T.runs){P.need(60);pdfTable(P,T.runs.map((r,i)=>[r[0],r[2],r[3],r[5],i?(r[6]||r[7]+" km/h"):"Allure / vitesse",r[8],r[10]]),[0.14,0.14,0.14,0.16,0.16,0.12,0.14]);P.y+=6}}
   // tableaux
   P.need(60);P.y+=8;P.text(M,P.y,"Exercices",{size:12,bold:1});P.y+=6;pdfTable(P,T.exs.map(r=>[r[0],r[1],r[2],r[3],r[4],r[5],r[6]]),[0.3,0.18,0.09,0.1,0.11,0.11,0.11]);
@@ -2150,6 +2150,13 @@ function actName(x){return x.type==="bike"&&x.ebike?"Vélo électrique":RT[x.typ
 function actIc(x){return RT[x.type].ic+(x.type==="bike"&&x.ebike?"⚡":"")}
 function kmh(dist,mov){return mov>0?(dist/1000)/(mov/3600):0}
 function fmtKmh(v){return isFinite(v)&&v>0?v.toFixed(1).replace(".",","):"—"}
+// Sections : [n° km, secondes en mouvement, FC moy., mètres]. Le 4e élément n'existe que pour la dernière section, partielle (arrêt du trajet).
+function splitSec(s){return s[3]?s[1]/(s[3]/1000):s[1]}  // temps rapporté au km
+function splitLbl(s){return "km "+(s[3]?((s[0]-1)+s[3]/1000).toFixed(2).replace(".",","):s[0])}
+function runSplits(r){const sp=(r.splits||[]).slice();if(sp.some(s=>s[3]))return sp;
+  // Anciennes sorties : dernière section déduite de la distance et du temps en mouvement restants (sans FC)
+  const lk=sp.length?sp[sp.length-1][0]:0,rem=(r.dist||0)-lk*1000,sec=(r.mov||0)-sp.reduce((a,s)=>a+s[1],0);
+  if(rem>=50&&rem<1000&&sec>0)sp.push([lk+1,Math.round(sec),0,Math.round(rem)]);return sp}
 function perfTxt(x){return x.type==="bike"?fmtKmh(kmh(x.dist,x.mov))+" km/h":fmtPace(x.mov/(x.dist/1000))+" /km"}
 const R={st:"idle",type:"run",pts:[],dist:0,mov:0,el:0,gain:0,loss:0,emA:null,refA:null,splits:[],lastSplitMov:0,lastSplitT:0,
   watch:null,tick:0,lastTick:0,lastMoveT:0,auto:false,acc:null,gaps:0,hidAt:0,hrs:[],lastHr:-9,wake:null,brk:false,fix:false};
@@ -2231,7 +2238,11 @@ function runRecord(){const t0=R.t0,cut=(R.incog||0)*60000,tEnd=R.pts.length?R.pt
   const trk=tp.map(p=>[Math.round(p.la*1e5),Math.round(p.lo*1e5),Math.round((p.t-t0)/1000),p.al==null?null:Math.round(p.al*10),p.hr||0,p.b?1:0]);
   let hsum=hrSummary(R.hrs,null);if(!hsum){const ph=R.pts.filter(p=>p.hr).map(p=>[Math.round((p.t-R.t0)/1000),p.hr]);hsum=hrSummary(ph,null)}const it={ex:R.type==="bike"&&R.ebike?"ebike":R.type,sec:Math.round(R.mov),reps:0,seq:1};if(hsum){it.hrAvg=hsum.avg;it.hrMax=hsum.max}
   const rec={d:R.t0,type:R.type,ebike:R.type==="bike"?!!R.ebike:undefined,priv:R.incog||0,name:actName(R),sec:Math.round(R.el),mov:Math.round(R.mov),dist:Math.round(R.dist),gain:Math.round(R.gain),loss:Math.round(R.loss),
-    full:true,seq:1,items:[it],trk,splits:R.splits,gaps:R.gaps,elev:"gps"};if(hsum)rec.hr=hsum;return rec}
+    full:true,seq:1,items:[it],trk,splits:runLastSplit(),gaps:R.gaps,elev:"gps"};if(hsum)rec.hr=hsum;return rec}
+// Dernière section : du dernier km plein jusqu'à l'arrêt du trajet (ignorée si moins de 50 m)
+function runLastSplit(){const sp=R.splits.slice(),lk=sp.length?sp[sp.length-1][0]:0,rem=R.dist-lk*1000,sec=R.mov-R.lastSplitMov;
+  if(rem>=50&&sec>0){const hs=R.hrs.filter(x=>x[0]>=R.lastSplitT).map(x=>x[1]);sp.push([lk+1,Math.round(sec),hs.length?Math.round(hs.reduce((a,b)=>a+b,0)/hs.length):0,Math.round(rem)])}
+  return sp}
 
 /* ---- Affichage en direct ---- */
 function runGpsPill(){const a=R.acc,el=$("#rlGps");if(!el)return;if(a==null){el.innerHTML='<span class="gdot"></span>Recherche du GPS…';return}
@@ -2317,8 +2328,8 @@ function openRun(d){const r=store.get("history",[]).concat(ST.demo?demoData():[]
     const pr=runProfile(r),al=pr.filter(p=>p.al!=null);
     if(al.length>2){$("#rdElevBox").style.display="";lineChart($("#rdElev"),[{name:"Altitude",color:"#c98500",pts:al.map(p=>[Math.round(p.d)/1000,Math.round(p.al)])}],{h:170,unit:"m",ymin:Math.floor(Math.min(...al.map(p=>p.al))/10)*10-10,xfmt:x=>x.toFixed(1).replace(".",",")+" km",tfmt:x=>"Km "+x.toFixed(2).replace(".",",")})}else $("#rdElevBox").style.display="none";
     const hp=pr.filter(p=>p.hr);if(hp.length>2){$("#rdHrBox").style.display="";lineChart($("#rdHr"),[{name:"FC",color:"#e66767",pts:hp.map(p=>[Math.round(p.d)/1000,p.hr])}],{h:170,xfmt:x=>x.toFixed(1).replace(".",",")+" km",tfmt:x=>"Km "+x.toFixed(2).replace(".",",")})}else $("#rdHrBox").style.display="none";
-    const sp=r.splits||[];if(sp.length){$("#rdSplitBox").style.display="";const mx=Math.max(...sp.map(s=>s[1])),mn=Math.min(...sp.map(s=>s[1]));
-      $("#rdSplits").innerHTML=sp.map(s=>'<div class="spl"><span class="sk">km '+s[0]+'</span><div class="sb"><div style="width:'+Math.max(8,100*s[1]/mx)+'%;background:'+(s[1]===mn?"#0ca30c":"#ff6a3d")+'"></div></div><b>'+(r.type==="bike"?fmtKmh(3600/s[1])+'<small> km/h</small>':fmtPace(s[1]))+'</b>'+(s[2]?'<span class="muted">❤ '+s[2]+'</span>':'<span></span>')+'</div>').join("")+'<div class="muted" style="font-size:11px">En vert : km le plus rapide.</div>'}else $("#rdSplitBox").style.display="none"})}
+    const sp=runSplits(r);if(sp.length){$("#rdSplitBox").style.display="";const pc=sp.map(splitSec),full=pc.filter((_,i)=>!sp[i][3]),mx=Math.max(...pc),mn=full.length?Math.min(...full):-1,lp=sp.find(s=>s[3]);
+      $("#rdSplits").innerHTML=sp.map((s,i)=>'<div class="spl"><span class="sk">'+splitLbl(s)+'</span><div class="sb"><div style="width:'+Math.max(8,100*pc[i]/mx)+'%;background:'+(!s[3]&&pc[i]===mn?"#0ca30c":"#ff6a3d")+'"></div></div><b>'+(r.type==="bike"?fmtKmh(3600/pc[i])+'<small> km/h</small>':fmtPace(pc[i]))+'</b>'+(s[2]?'<span class="muted">❤ '+s[2]+'</span>':'<span></span>')+'</div>').join("")+'<div class="muted" style="font-size:11px">'+(full.length?'En vert : km le plus rapide. ':'')+(lp?'Dernière section ('+lp[3]+' m, jusqu\'à l\'arrêt) : '+(r.type==="bike"?'vitesse':'allure')+' calculée sur la distance réalisée.':'')+'</div>'}else $("#rdSplitBox").style.display="none"})}
 let RUNV=null;
 function closeRun(){$("#runDetail").classList.remove("on");document.body.style.overflow="";RUNV=null;tipHide()}
 
