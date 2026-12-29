@@ -254,6 +254,7 @@ body.dragging,body.dragging *{user-select:none;-webkit-user-select:none;cursor:g
 .mapv .msel{position:absolute;left:8px;top:8px;font-size:12px;padding:.3em .4em;background:rgba(20,23,29,.88)}
 .mapv .mctl{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:4px}.mapv .mctl button{width:34px;height:34px;padding:0;font-size:18px;background:rgba(20,23,29,.85)}
 .mapv .attr{position:absolute;right:0;bottom:0;background:rgba(255,255,255,.85);color:#333;font-size:11px;padding:1px 6px;border-top-left-radius:6px}.mapv .attr a{color:#0b57d0}
+.mapv .spdl{position:absolute;left:8px;bottom:24px;pointer-events:none;background:rgba(20,23,29,.88);color:#fff;border-radius:8px;padding:4px 8px;font-size:11px;line-height:1.3}.mapv .spdl i{display:block;width:130px;height:6px;border-radius:3px;margin:2px 0}.mapv .spdl div{display:flex;justify-content:space-between}
 .rdstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:12px}
 .rs{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px}.rk{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}.rv{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
 .spl{display:grid;grid-template-columns:60px 1fr 56px 52px;gap:8px;align-items:center;font-size:13px;padding:3px 0}.spl .sb{height:10px;background:#232833;border-radius:99px;overflow:hidden}.spl .sb div{height:100%;border-radius:99px}
@@ -346,6 +347,7 @@ body.dragging,body.dragging *{user-select:none;-webkit-user-select:none;cursor:g
     </div>
     <div class="hrenv" id="rEnv"></div>
     <div class="prow"><div class="pl">Mode incognito : minutes masquées au début et à la fin<div class="pd">Avec « Démarrer incognito », la trace GPS des x premières et x dernières minutes n'est pas conservée (carte, GPX, exports), pour ne pas révéler ton domicile ou ton lieu de travail. Distance, durée et stats restent complètes.</div></div><span><input id="rIncog" type="number" min="1" max="30" step="1"> min</span></div>
+    <div class="prow"><div class="pl">Ping GPS : un tronçon toutes les x minutes de mouvement<div class="pd">Les arrêts ne comptent pas. À chaque ping, l'appli demande une position GPS, recalcule la distance du tronçon et en déduit sa vitesse, qui colore la carte du rouge (lent) au vert (rapide). Entre deux pings, le suivi GPS continu reste actif pour que la distance suive bien les virages.</div></div><span><input id="rPing" type="number" min="0.5" max="30" step="0.5"> min</span></div>
     <div class="prow"><div class="pl">Annonce vocale à chaque kilomètre<div class="pd">Temps du km (allure) et rythme cardiaque si un capteur est connecté ; à vélo, tous les 5 km avec la vitesse moyenne.</div></div><label class="switch"><input type="checkbox" id="rVoice"><span class="sl"></span></label></div>
     <div class="prow"><div class="pl">Pause automatique<div class="pd">Le temps en mouvement s'arrête quand tu restes immobile quelques secondes (feu rouge…).</div></div><label class="switch"><input type="checkbox" id="rAuto"><span class="sl"></span></label></div>
     <div class="prow"><div class="pl">Fond de carte<div class="pd">Téléchargé uniquement à l'affichage d'une carte (connexion nécessaire). Plan IGN et photo aérienne : France (données ouvertes IGN). Modifiable aussi directement sur chaque carte.</div></div>
@@ -1709,7 +1711,7 @@ Object.assign(TILES,{
  c_lastrun:{t:"Dernière sortie",s:2,run:1,d:"Carte et chiffres de la sortie la plus récente",r(el,c){const r=runsOf(c.cur)[0];if(!r)return noRun(el);const hasT=(r.trk||[]).length>1;
    el.innerHTML='<div class="muted" style="font-size:13px;margin-bottom:6px">'+actIc(r)+' '+actName(r)+(r.priv?' · 🕶':'')+' · '+new Date(r.d).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"})+'</div><div class="lrmap">'+(hasT?'':'<div class="rthx" style="width:100%;height:120px">🕶</div>')+'</div>'+
     '<div class="row" style="gap:6px;margin-top:8px"><span class="pillv"><b>'+fmtKm(r.dist)+'</b> km</span><span class="pillv"><b>'+fmtHMS(r.mov)+'</b></span><span class="pillv"><b>'+perfTxt(r)+'</b></span><span class="pillv">+<b>'+r.gain+'</b> m</span>'+(r.hr?'<span class="pillv">❤ <b>'+r.hr.avg+'</b></span>':'')+'<span class="spacer"></span><button class="small" data-open="'+r.d+'">Détail →</button></div>';
-   if(hasT)requestAnimationFrame(()=>mapView(el.querySelector(".lrmap"),runPts(r),{h:240,kms:runKms(r)}));el.querySelector("[data-open]").onclick=()=>openRun(r.d)}},
+   if(hasT)requestAnimationFrame(()=>{const v=runSpd(r);mapView(el.querySelector(".lrmap"),v.pts,{h:240,kms:runKms(r),spd:v.spd})});el.querySelector("[data-open]").onclick=()=>openRun(r.d)}},
  c_distw:{t:"Distance par semaine",s:2,run:1,d:"Barres empilées course / marche / vélo",r(el,c){const r=runsOf(c.cur);if(!r.length)return noRun(el);
    const SER=[["run","Course","#3987e5"],["walk","Marche","#d95926"],["bike","Vélo","#199e70"]];
    const now=weekStart(Date.now()),first=weekStart(Math.min(...r.map(x=>x.d))),n=Math.min(26,Math.round((now-first)/(7*DAY))+1),wk=[];
@@ -2159,8 +2161,8 @@ function runSplits(r){const sp=(r.splits||[]).slice();if(sp.some(s=>s[3]))return
   if(rem>=50&&rem<1000&&sec>0)sp.push([lk+1,Math.round(sec),0,Math.round(rem)]);return sp}
 function perfTxt(x){return x.type==="bike"?fmtKmh(kmh(x.dist,x.mov))+" km/h":fmtPace(x.mov/(x.dist/1000))+" /km"}
 const R={st:"idle",type:"run",pts:[],dist:0,mov:0,el:0,gain:0,loss:0,emA:null,refA:null,splits:[],lastSplitMov:0,lastSplitT:0,
-  watch:null,tick:0,lastTick:0,lastMoveT:0,auto:false,acc:null,gaps:0,hidAt:0,hrs:[],lastHr:-9,wake:null,brk:false,fix:false};
-function runCfg(){const c=settings.run=Object.assign({type:"run",voice:true,autopause:true,base:null,dem:"auto",ebike:false,incog:2},settings.run||{});if(!c.base)c.base=c.tiles===false?"none":"osm";delete c.tiles;return c}
+  watch:null,tick:0,lastTick:0,lastMoveT:0,auto:false,acc:null,gaps:0,hidAt:0,hrs:[],lastHr:-9,wake:null,brk:false,fix:false,segs:[],segI:0,segSum:0,segMov:0,ping:1,pingAt:0,lastFix:0,stillT:0,stillD:0};
+function runCfg(){const c=settings.run=Object.assign({type:"run",voice:true,autopause:true,base:null,dem:"auto",ebike:false,incog:2,ping:1},settings.run||{});if(!c.base)c.base=c.tiles===false?"none":"osm";delete c.tiles;return c}
 // Fonds de carte : OSM (tile.openstreetmap.org) ; IGN Géoplateforme WMTS (données ouvertes, licence Etalab 2.0)
 const BASES={osm:{n:"OpenStreetMap",max:19,url:(z,x,y)=>"https://tile.openstreetmap.org/"+z+"/"+x+"/"+y+".png",attr:'© contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'},
   ign:{n:"Plan IGN",max:18,url:(z,x,y)=>"https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png&TILEMATRIXSET=PM&TILEMATRIX="+z+"&TILEROW="+y+"&TILECOL="+x,attr:'© <a href="https://www.ign.fr/" target="_blank" rel="noopener">IGN</a> – Plan IGN'},
@@ -2177,7 +2179,7 @@ function geoSupport(){if(!("geolocation" in navigator))return "Ce navigateur ne 
 function runStart(incog){
   const ns=geoSupport();if(ns){toast(ns);return}
   audioInit();const c=runCfg();
-  Object.assign(R,{incog:incog?Math.max(0,Math.min(30,+c.incog||0)):0,ebike:c.type==="bike"&&!!c.ebike,locked:false,st:"running",type:c.type,pts:[],dist:0,mov:0,el:0,gain:0,loss:0,emA:null,refA:null,splits:[],lastSplitMov:0,lastSplitT:0,auto:false,acc:null,gaps:0,hidAt:0,hrs:[],lastHr:-9,brk:false,fix:false,t0:Date.now(),lastMoveT:Date.now()});
+  Object.assign(R,{incog:incog?Math.max(0,Math.min(30,+c.incog||0)):0,ebike:c.type==="bike"&&!!c.ebike,locked:false,st:"running",type:c.type,pts:[],dist:0,mov:0,el:0,gain:0,loss:0,emA:null,refA:null,splits:[],lastSplitMov:0,lastSplitT:0,auto:false,acc:null,gaps:0,hidAt:0,hrs:[],lastHr:-9,brk:false,fix:false,segs:[],segI:0,segSum:0,segMov:0,ping:c.ping,pingAt:0,lastFix:0,stillT:0,stillD:0,t0:Date.now(),lastMoveT:Date.now()});
   $("#runLive").classList.add("on");document.body.style.overflow="hidden";runLiveStatic();
   R.watch=navigator.geolocation.watchPosition(runPos,runPosErr,{enableHighAccuracy:true,maximumAge:0,timeout:20000});
   R.lastTick=performance.now();clearInterval(R.tick);R.tick=setInterval(runTick,500);runWake();
@@ -2190,22 +2192,39 @@ function runPos(p){
   if(R.st!=="running"&&R.st!=="paused")return;
   if(acc>35){runGpsPill();return}  // point trop imprécis
   const pt={la:c.latitude,lo:c.longitude,t,al:(c.altitude!=null&&(c.altitudeAccuracy==null||c.altitudeAccuracy<40))?c.altitude:null,hr:(hrCfg().on&&hrFresh())?HR.bpm:0};
-  if(!R.fix){R.fix=true;say("Signal GPS trouvé. C'est parti !");SND.go()}
+  if(!R.fix){R.fix=true;R.pingAt=R.mov+R.ping*60;say("Signal GPS trouvé. C'est parti !");SND.go()}
   if(R.st==="paused"){R.brk=true;runGpsPill();return}
   const last=R.pts[R.pts.length-1];
-  if(!last||R.brk){pt.b=R.pts.length?1:0;R.brk=false;R.pts.push(pt);runAlt(pt.al);runGpsPill();return}
+  if(!last||R.brk){pt.b=R.pts.length?1:0;R.brk=false;R.lastFix=R.stillT=t;R.stillD=0;R.pts.push(pt);runAlt(pt.al);runGpsPill();return}
   const d=hav([last.la,last.lo],[pt.la,pt.lo]),dt=(t-last.t)/1000;
   if(dt<=0)return;
-  if(d/dt>RT[R.type].vmax&&dt<20){runGpsPill();return}       // saut GPS improbable
-  if(d<Math.max(3,acc*0.4)&&dt<20){                             // immobile / bruit
+  // lastFix : dernière position valable, même à l'arrêt. Distingue un arrêt prolongé d'une vraie coupure du GPS.
+  const df=(t-R.lastFix)/1000,near=Math.max(3,acc*0.4),seuil=R.auto?Math.max(6,acc*0.7):near;  // à l'arrêt, seuil relevé contre la dérive GPS
+  if(df<20&&d-R.stillD>RT[R.type].vmax*Math.max(df,0.5)){runGpsPill();return}  // saut GPS improbable
+  if(d<seuil){                                                  // immobile / bruit
+    R.lastFix=t;R.stillD=d;if(d<near)R.stillT=t;
     if(runCfg().autopause&&Date.now()-R.lastMoveT>8000&&!R.auto){R.auto=true;say("Pause automatique");runUI()}
     runGpsPill();return}
-  if(dt>15&&!document.hidden)R.gaps++;
-  R.lastMoveT=Date.now();if(R.auto){R.auto=false;say("Reprise")}
+  if(df>15&&!document.hidden)R.gaps++;
+  R.lastMoveT=Date.now();if(R.auto){R.auto=false;R.mov+=Math.max(0,Math.min(15,(t-R.stillT)/1000));say("Reprise")}  // rend le temps écoulé depuis le redémarrage réel
+  R.lastFix=R.stillT=t;R.stillD=0;
   const before=R.dist;R.dist+=d;R.pts.push(pt);runAlt(pt.al);
-  const k=Math.floor(R.dist/1000);if(k>Math.floor(before/1000))runSplit(k);
+  const k=Math.floor(R.dist/1000);if(k>Math.floor(before/1000)&&k>(R.splits.length?R.splits[R.splits.length-1][0]:0))runSplit(k);
   runGpsPill();runUI();
 }
+// Ping toutes les R.ping minutes de mouvement (R.mov, pauses exclues) : demande une position, puis clôt le tronçon. En cas d'échec, nouvel essai après 10 s de mouvement.
+function runPing(){const t0=R.t0,retry=()=>{if(R.t0===t0)R.pingAt=Math.min(R.pingAt,R.mov+10)};R.pingAt=R.mov+R.ping*60;
+  navigator.geolocation.getCurrentPosition(p=>{if(R.t0!==t0||R.st!=="running")return;if(p.coords.accuracy>35){retry();return}
+    runPos(p);runSegClose(false);runUI()},retry,{enableHighAccuracy:true,maximumAge:0,timeout:20000})}
+// Tronçon : [fin en s depuis le départ, mètres, secondes en mouvement]. La distance est recalculée le long de tous les points
+// GPS du tronçon (et non en ligne droite entre deux pings), puis la distance totale = somme des tronçons.
+function runSegClose(end){const n=R.pts.length-1,mov=R.mov-R.segMov;if(n<0)return;let d=0;
+  for(let i=R.segI+1;i<=n;i++)if(!R.pts[i].b)d+=hav([R.pts[i-1].la,R.pts[i-1].lo],[R.pts[i].la,R.pts[i].lo]);
+  R.segSum+=d;R.dist=R.segSum;
+  if(d>0&&mov>0){const tE=Math.round((R.pts[n].t-R.t0)/1000),l=R.segs[R.segs.length-1];
+    if(end&&mov<15&&l){l[0]=tE;l[1]+=Math.round(d);l[2]+=Math.round(mov)}   // reliquat trop court : vitesse non significative
+    else R.segs.push([tE,Math.round(d),Math.max(1,Math.round(mov))])}
+  R.segI=n;R.segMov=R.mov}
 function runAlt(a){if(a==null)return;R.emA=R.emA==null?a:R.emA+0.25*(a-R.emA);if(R.refA==null){R.refA=R.emA;return}
   const d=R.emA-R.refA;if(d>4){R.gain+=d;R.refA=R.emA}else if(d<-4){R.loss-=d;R.refA=R.emA}}
 function runSplit(k){const sec=R.mov-R.lastSplitMov;R.lastSplitMov=R.mov;const hs=R.hrs.filter(x=>x[0]>=R.lastSplitT).map(x=>x[1]);R.lastSplitT=R.el;
@@ -2214,18 +2233,19 @@ function runSplit(k){const sec=R.mov-R.lastSplitMov;R.lastSplitMov=R.mov;const h
     else{const m=Math.floor(sec/60),s=Math.round(sec%60);say(k+" kilomètre"+(k>1?"s":"")+". "+(R.type==="run"?"Allure ":"Temps ")+m+" minute"+(m>1?"s":"")+(s?" "+s:"")+(hrFresh()?". Cœur "+HR.bpm:""))}}}
 function runTick(){const now=performance.now(),dt=(now-R.lastTick)/1000;R.lastTick=now;
   if(R.st==="running"){R.el+=dt;if(!R.auto&&R.fix)R.mov+=dt;
-    if(R.el-R.lastHr>=2){R.lastHr=R.el;if(hrCfg().on&&hrFresh())R.hrs.push([Math.round(R.el),HR.bpm])}}
+    if(R.el-R.lastHr>=2){R.lastHr=R.el;if(hrCfg().on&&hrFresh())R.hrs.push([Math.round(R.el),HR.bpm])}
+    if(R.fix&&!R.auto&&R.mov>=R.pingAt)runPing()}
   runUI()}
-function curPace(){const n=R.pts.length;if(n<2||R.auto||R.st!=="running")return Infinity;const tEnd=R.pts[n-1].t;let i=n-1,d=0;
+function curPace(){const n=R.pts.length;if(n<2||R.auto||R.st!=="running"||Date.now()-R.lastMoveT>10000)return Infinity;const tEnd=R.pts[n-1].t;let i=n-1,d=0;
   while(i>0&&tEnd-R.pts[i-1].t<=30000&&!R.pts[i].b){d+=hav([R.pts[i-1].la,R.pts[i-1].lo],[R.pts[i].la,R.pts[i].lo]);i--}
   const dt=(tEnd-R.pts[i].t)/1000;return d>15&&dt>4?dt/(d/1000):Infinity}
 function runPause(){if(R.st==="running"){R.st="paused";say("Pause")}else if(R.st==="paused"){R.st="running";R.brk=true;R.lastMoveT=Date.now();say("Reprise")}runUI()}
 async function runWake(){try{if("wakeLock" in navigator&&!R.wake){R.wake=await navigator.wakeLock.request("screen");R.wake.addEventListener("release",()=>R.wake=null)}}catch(e){}}
 document.addEventListener("visibilitychange",()=>{if(R.st!=="running"&&R.st!=="paused")return;
-  if(document.hidden){R.hidAt=Date.now();if(R.locked)runLock(false)}else{runWake();if(R.hidAt){const g=(Date.now()-R.hidAt)/1000;R.hidAt=0;if(g>10){R.gaps++;toast("Suivi GPS interrompu "+Math.round(g)+" s (écran éteint ou appli en arrière-plan) : la portion manquante sera reliée en ligne droite.")}}}});
+  if(document.hidden){R.hidAt=Date.now();if(R.locked)runLock(false)}else{runWake();if(R.hidAt){const g=(Date.now()-R.hidAt)/1000;R.hidAt=0;if(g>10){R.gaps++;R.lastFix=Date.now();toast("Suivi GPS interrompu "+Math.round(g)+" s (écran éteint ou appli en arrière-plan) : la portion manquante sera reliée en ligne droite.")}}}});
 function runFinish(){
   try{navigator.geolocation.clearWatch(R.watch)}catch(e){}clearInterval(R.tick);try{R.wake&&R.wake.release()}catch(e){}R.wake=null;
-  const prev=R.st;R.st="done";runLock(false);$("#runLive").classList.remove("on");document.body.style.overflow="";
+  const prev=R.st;R.st="done";runSegClose(true);runLock(false);$("#runLive").classList.remove("on");document.body.style.overflow="";
   if(R.dist<50||R.pts.length<3){toast(prev==="idle"?"":"Sortie trop courte pour être enregistrée (moins de 50 m).");R.st="idle";renderRuns();return}
   const rec=runRecord();const h=store.get("history",[]);h.unshift(rec);store.set("history",h.slice(0,500));
   say("Sortie terminée. "+fmtKm(rec.dist).replace(",",".")+" kilomètres.");SND.fin();runEnsureTiles(rec.type);R.st="idle";renderRuns();renderHistory();openRun(rec.d)}
@@ -2238,7 +2258,7 @@ function runRecord(){const t0=R.t0,cut=(R.incog||0)*60000,tEnd=R.pts.length?R.pt
   const trk=tp.map(p=>[Math.round(p.la*1e5),Math.round(p.lo*1e5),Math.round((p.t-t0)/1000),p.al==null?null:Math.round(p.al*10),p.hr||0,p.b?1:0]);
   let hsum=hrSummary(R.hrs,null);if(!hsum){const ph=R.pts.filter(p=>p.hr).map(p=>[Math.round((p.t-R.t0)/1000),p.hr]);hsum=hrSummary(ph,null)}const it={ex:R.type==="bike"&&R.ebike?"ebike":R.type,sec:Math.round(R.mov),reps:0,seq:1};if(hsum){it.hrAvg=hsum.avg;it.hrMax=hsum.max}
   const rec={d:R.t0,type:R.type,ebike:R.type==="bike"?!!R.ebike:undefined,priv:R.incog||0,name:actName(R),sec:Math.round(R.el),mov:Math.round(R.mov),dist:Math.round(R.dist),gain:Math.round(R.gain),loss:Math.round(R.loss),
-    full:true,seq:1,items:[it],trk,splits:runLastSplit(),gaps:R.gaps,elev:"gps"};if(hsum)rec.hr=hsum;return rec}
+    full:true,seq:1,items:[it],trk,splits:runLastSplit(),segs:R.segs,gaps:R.gaps,elev:"gps"};if(hsum)rec.hr=hsum;return rec}
 // Dernière section : du dernier km plein jusqu'à l'arrêt du trajet (ignorée si moins de 50 m)
 function runLastSplit(){const sp=R.splits.slice(),lk=sp.length?sp[sp.length-1][0]:0,rem=R.dist-lk*1000,sec=R.mov-R.lastSplitMov;
   if(rem>=50&&sec>0){const hs=R.hrs.filter(x=>x[0]>=R.lastSplitT).map(x=>x[1]);sp.push([lk+1,Math.round(sec),hs.length?Math.round(hs.reduce((a,b)=>a+b,0)/hs.length):0,Math.round(rem)])}
@@ -2257,7 +2277,7 @@ function runUI(){if(!$("#runLive").classList.contains("on"))return;
   const f=hrCfg().on;$("#rlHrBox").style.display=f?"":"none";if(f){const e=$("#rlHr");e.textContent=hrFresh()?HR.bpm:"—";e.style.color=hrFresh()?hrColor(HR.bpm):""}
   $("#rlState").textContent=R.st==="paused"?"EN PAUSE":R.auto?"PAUSE AUTO":!R.fix?"RECHERCHE GPS":"";$("#rlState").style.display=$("#rlState").textContent?"":"none";
   $("#rlPause").textContent=R.st==="paused"?"▶ Reprendre":"❚❚ Pause";
-  if(R.pts.length>1&&(!R._lt||performance.now()-R._lt>2000)){R._lt=performance.now();$("#rlMap").innerHTML=traceSVG(R.pts.map(p=>[p.la,p.lo,p.b]),{w:320,h:170,live:true})}}
+  if(R.pts.length>1&&(!R._lt||performance.now()-R._lt>2000)){R._lt=performance.now();$("#rlMap").innerHTML=traceSVG(liveSpd(),{w:320,h:170,live:true})}}
 
 /* ---- Figer l'écran (anti fausses manipulations) : se débloque en mettant le téléphone en veille, ou appui long 2 s ---- */
 let lockT=0;
@@ -2270,13 +2290,35 @@ function runLock(on){R.locked=!!on;const o=$("#rlLock");if(!o)return;o.classList
   $("#rlLockBtn").onclick=()=>runLock(true);
   try{if(!matchMedia("(pointer:coarse)").matches)$("#rlLockBtn").classList.add("desk")}catch(e){}})();
 
+/* ---- Couleur des tronçons : rouge (lent) -> vert (rapide), relativement aux vitesses de la sortie ---- */
+function spdColor(k){k=Math.max(0,Math.min(1,k));return "hsl("+Math.round(120*k)+",85%,"+Math.round(47-10*k)+"%)"}
+// pts : [lat, lon, coupure] ; idx : n° de tronçon de chaque point ; V : vitesses en m/s. Ajoute la couleur en 4e élément.
+function spdPaint(pts,idx,V){const used=[...new Set(idx.filter((_,i)=>i&&!pts[i][2]))].map(j=>V[j]).filter(v=>v>0).sort((a,b)=>a-b);if(!used.length)return {pts,spd:null};
+  const q=f=>{const x=f*(used.length-1),a=Math.floor(x);return used[a]+((used[a+1]??used[a])-used[a])*(x-a)};
+  let lo=q(.05),hi=q(.95);const m=(lo+hi)/2;if(hi-lo<m*.1){lo=m*.95;hi=m*1.05}   // extrêmes écartés ; écart mini de 10 % pour ne pas exagérer une allure régulière
+  return {pts:pts.map((p,i)=>[p[0],p[1],p[2],spdColor((V[idx[i]]-lo)/(hi-lo))]),spd:{lo:lo*3.6,hi:hi*3.6}}}
+function segIdx(T,segs){let j=0;return T.map(t=>{while(j<segs.length-1&&t>segs[j][0])j++;return j})}
+const segV=s=>s[2]>0?s[1]/s[2]:0;
+function runSpd(r){const t=r.trk||[],pts=runPts(r);if(r.segs&&r.segs.length)return spdPaint(pts,segIdx(t.map(p=>p[2]),r.segs),r.segs.map(segV));
+  // Anciennes sorties : tronçons reconstitués avec l'heure des points (un arrêt compte 8 s, comme la pause automatique)
+  const w=runCfg().ping*60,A=[],idx=[];let mv=0;t.forEach((p,i)=>{let d=0,dt=0;if(i&&!p[5]){d=hav(pts[i-1],pts[i]);dt=p[2]-t[i-1][2];if(dt>8&&d/dt<0.4)dt=8}
+    const j=Math.floor(mv/w);mv+=dt;idx.push(j);A[j]=A[j]||[0,0,0];A[j][1]+=d;A[j][2]+=dt});
+  const n=A.length-1;if(n>0&&A[n][2]<15&&A[n-1])idx.forEach((j,i)=>{if(j===n)idx[i]=n-1});
+  return spdPaint(pts,idx,Array.from(A,a=>a?segV(a):0))}
+function liveSpd(){const pts=R.pts.map(p=>[p.la,p.lo,p.b]),segs=R.segs.slice(),mov=R.mov-R.segMov,d=R.dist-R.segSum;
+  if(mov>=15&&d>0)segs.push([Infinity,d,mov]);if(!segs.length)return pts;
+  return spdPaint(pts,segIdx(R.pts.map(p=>Math.round((p.t-R.t0)/1000)),segs),segs.map(segV)).pts}
+// Un tracé SVG par suite de points de même couleur ; X et Y donnent les coordonnées à l'écran
+function colorPaths(P,X,Y,w){let out="",d="",c=null;const end=()=>{if(d)out+='<path d="'+d+'" fill="none" stroke="'+c+'" stroke-width="'+w+'" stroke-linejoin="round" stroke-linecap="round"/>';d=""};
+  for(let i=1;i<P.length;i++){if(P[i][2]){end();continue}const k=P[i][3]||"#ff6a3d";if(!d||k!==c){end();c=k;d="M"+X(P[i-1])+" "+Y(P[i-1])}d+="L"+X(P[i])+" "+Y(P[i])}end();return out}
+
 /* ---- Rendu de trace : vignette SVG (sans fond de carte) ---- */
-function project(pts){const lat0=toRad(pts.reduce((a,p)=>a+p[0],0)/pts.length);return pts.map(p=>[p[1]*Math.cos(lat0),-p[0],p[2]])}
+function project(pts){const lat0=toRad(pts.reduce((a,p)=>a+p[0],0)/pts.length);return pts.map(p=>[p[1]*Math.cos(lat0),-p[0],p[2],p[3]])}
 function traceSVG(pts,o){if(!pts||pts.length<2)return "";const P=project(pts);let mnX=1e9,mxX=-1e9,mnY=1e9,mxY=-1e9;P.forEach(p=>{mnX=Math.min(mnX,p[0]);mxX=Math.max(mxX,p[0]);mnY=Math.min(mnY,p[1]);mxY=Math.max(mxY,p[1])});
   const W=o.w,H=o.h,pad=10,sc=Math.min((W-2*pad)/((mxX-mnX)||1e-6),(H-2*pad)/((mxY-mnY)||1e-6)),ox=(W-(mxX-mnX)*sc)/2,oy=(H-(mxY-mnY)*sc)/2;
   const X=p=>(ox+(p[0]-mnX)*sc).toFixed(1),Y=p=>(oy+(p[1]-mnY)*sc).toFixed(1);let d="";P.forEach((p,i)=>{d+=(i===0||p[2]?"M":"L")+X(p)+" "+Y(p)});
   const s=P[0],e=P[P.length-1];
-  return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="display:block">'+(o.bg?'<rect width="'+W+'" height="'+H+'" rx="10" fill="#0f1115"/>':'')+'<path d="'+d+'" fill="none" stroke="#0f1115" stroke-width="'+(o.live?6:5)+'" stroke-linejoin="round" stroke-linecap="round"/><path d="'+d+'" fill="none" stroke="#ff6a3d" stroke-width="'+(o.live?3.5:2.5)+'" stroke-linejoin="round" stroke-linecap="round"/>'+
+  return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="display:block">'+(o.bg?'<rect width="'+W+'" height="'+H+'" rx="10" fill="#0f1115"/>':'')+'<path d="'+d+'" fill="none" stroke="#0f1115" stroke-width="'+(o.live?6:5)+'" stroke-linejoin="round" stroke-linecap="round"/>'+colorPaths(P,X,Y,o.live?3.5:2.5)+
    '<circle cx="'+X(s)+'" cy="'+Y(s)+'" r="4.5" fill="#0ca30c" stroke="#fff" stroke-width="1.5"/><circle cx="'+X(e)+'" cy="'+Y(e)+'" r="'+(o.live?6:4.5)+'" fill="'+(o.live?"#3987e5":"#e66767")+'" stroke="#fff" stroke-width="1.5"/></svg>'}
 
 /* ---- Carte avec fond OpenStreetMap (tuiles chargées à l'affichage uniquement) ---- */
@@ -2291,24 +2333,25 @@ function mapView(el,pts,opt){opt=opt||{};el.classList.add("mapv");
   let tiles="";const bk=runCfg().base,B=BASES[bk]||BASES.osm,useT=bk!=="none";if(z>B.max)z=B.max;
   if(useT){const n=2**z;for(let tx=Math.floor(x0/TILE);tx<=Math.floor((x0+W)/TILE);tx++)for(let ty=Math.floor(y0/TILE);ty<=Math.floor((y0+H)/TILE);ty++){if(ty<0||ty>=n)continue;const wx=((tx%n)+n)%n;
     tiles+='<img class="tl" alt="" draggable="false" src="'+B.url(z,wx,ty)+'" style="left:'+(tx*TILE-x0).toFixed(0)+'px;top:'+(ty*TILE-y0).toFixed(0)+'px">'}}
-  const P=pts.map(p=>[lon2x(p[1],z)-x0,lat2y(p[0],z)-y0,p[2]]);let d="";P.forEach((p,i)=>{d+=(i===0||p[2]?"M":"L")+p[0].toFixed(1)+" "+p[1].toFixed(1)});
+  const P=pts.map(p=>[lon2x(p[1],z)-x0,lat2y(p[0],z)-y0,p[2],p[3]]);let d="";P.forEach((p,i)=>{d+=(i===0||p[2]?"M":"L")+p[0].toFixed(1)+" "+p[1].toFixed(1)});
   let km="";(opt.kms||[]).forEach(k=>{const x=lon2x(k[2],z)-x0,y=lat2y(k[1],z)-y0;km+='<g><circle cx="'+x+'" cy="'+y+'" r="8" fill="#fff" stroke="#ff6a3d" stroke-width="2"/><text x="'+x+'" y="'+(y+3.5)+'" text-anchor="middle" font-size="9" font-weight="700" fill="#1b1f27">'+k[0]+'</text></g>'});
   const s=P[0],e=P[P.length-1];
-  el.innerHTML='<div class="tiles">'+tiles+'</div><svg class="ov" viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'"><path d="'+d+'" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" opacity=".9"/><path d="'+d+'" fill="none" stroke="#ff6a3d" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>'+km+
+  el.innerHTML='<div class="tiles">'+tiles+'</div><svg class="ov" viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'"><path d="'+d+'" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" opacity=".9"/>'+colorPaths(P,p=>p[0].toFixed(1),p=>p[1].toFixed(1),4)+km+
    '<circle cx="'+s[0]+'" cy="'+s[1]+'" r="7" fill="#0ca30c" stroke="#fff" stroke-width="2.5"/><circle cx="'+e[0]+'" cy="'+e[1]+'" r="7" fill="#e66767" stroke="#fff" stroke-width="2.5"/></svg>'+
+   (opt.spd?'<div class="spdl">Vitesse (km/h)<i style="background:linear-gradient(90deg,'+[0,.25,.5,.75,1].map(spdColor).join(",")+')"></i><div><span>'+fmtKmh(opt.spd.lo)+'</span><span>'+fmtKmh(opt.spd.hi)+'</span></div></div>':'')+
    '<div class="mctl"><button data-z="1" aria-label="Zoomer">+</button><button data-z="-1" aria-label="Dézoomer">−</button><button data-z="0" aria-label="Recentrer">⤢</button></div>'+
    '<select class="msel" aria-label="Fond de carte">'+Object.entries(BASES).map(([k,v])=>'<option value="'+k+'"'+(k===bk?" selected":"")+'>'+v.n+'</option>').join("")+'</select>'+
    (useT?'<div class="attr">'+B.attr+'</div>':'<div class="attr">Fond de carte désactivé</div>');
-  el.querySelector(".msel").onchange=e=>{runCfg().base=e.target.value;saveSettings();const rb=$("#rBase");if(rb)rb.value=e.target.value;mapView(el,pts,{h:H,kms:opt.kms,z,cx,cy})};
+  el.querySelector(".msel").onchange=e=>{runCfg().base=e.target.value;saveSettings();const rb=$("#rBase");if(rb)rb.value=e.target.value;mapView(el,pts,{h:H,kms:opt.kms,spd:opt.spd,z,cx,cy})};
   el.querySelector(".msel").onpointerdown=e=>e.stopPropagation();
   let fails=0;el.querySelectorAll("img.tl").forEach(im=>im.onerror=()=>{im.remove();if(++fails===1)el.classList.add("notiles")});
-  el.querySelectorAll(".mctl button").forEach(b=>b.onclick=()=>{const dz=+b.dataset.z;if(!dz){mapView(el,pts,{h:H,kms:opt.kms});return}
-    const nz=Math.max(3,Math.min(BZ,z+dz)),f=2**(nz-z);mapView(el,pts,{h:H,kms:opt.kms,z:nz,cx:cx*f,cy:cy*f})});
+  el.querySelectorAll(".mctl button").forEach(b=>b.onclick=()=>{const dz=+b.dataset.z;if(!dz){mapView(el,pts,{h:H,kms:opt.kms,spd:opt.spd});return}
+    const nz=Math.max(3,Math.min(BZ,z+dz)),f=2**(nz-z);mapView(el,pts,{h:H,kms:opt.kms,spd:opt.spd,z:nz,cx:cx*f,cy:cy*f})});
   // déplacement à la souris / au doigt
   const ov=el.querySelector(".ov");let drag=null;
   ov.onpointerdown=ev=>{drag={x:ev.clientX,y:ev.clientY};ov.setPointerCapture(ev.pointerId)};
   ov.onpointermove=ev=>{if(!drag)return;const dx=ev.clientX-drag.x,dy=ev.clientY-drag.y;el.querySelector(".tiles").style.transform=ov.style.transform="translate("+dx+"px,"+dy+"px)"};
-  ov.onpointerup=ev=>{if(!drag)return;const dx=ev.clientX-drag.x,dy=ev.clientY-drag.y;drag=null;if(Math.abs(dx)+Math.abs(dy)<3){el.querySelector(".tiles").style.transform=ov.style.transform="";return}mapView(el,pts,{h:H,kms:opt.kms,z,cx:cx-dx,cy:cy-dy})};
+  ov.onpointerup=ev=>{if(!drag)return;const dx=ev.clientX-drag.x,dy=ev.clientY-drag.y;drag=null;if(Math.abs(dx)+Math.abs(dy)<3){el.querySelector(".tiles").style.transform=ov.style.transform="";return}mapView(el,pts,{h:H,kms:opt.kms,spd:opt.spd,z,cx:cx-dx,cy:cy-dy})};
 }
 
 /* ---- Détail d'une sortie ---- */
@@ -2324,7 +2367,7 @@ function openRun(d){const r=store.get("history",[]).concat(ST.demo?demoData():[]
   $("#rdStats").innerHTML=st.map(s=>'<div class="rs"><div class="rk">'+s[0]+'</div><div class="rv">'+s[1]+'</div></div>').join("");
   $("#rdNote").innerHTML=(r.priv?'🕶 Sortie incognito : les '+r.priv+' premières et dernières minutes de trace ne sont pas conservées (distance et durée restent complètes). ':'')+(r.gaps?'⚠ '+r.gaps+' coupure(s) du suivi : portions reliées en ligne droite. ':'')+(r.elev==="ign"?'Altitudes : IGN RGE ALTI® (Géoplateforme, licence Etalab 2.0).':r.elev==="dem"?'Altitudes : modèle Copernicus DEM GLO-90 via <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.':'Altitudes : GPS du téléphone (imprécis, lissé).');
   $("#rdDem").style.display=r.elev==="ign"||ST.demo||!hasT?"none":"";$("#rdGpx").disabled=$("#rdMaps").disabled=!hasT;$("#rdDem").textContent=r.elev==="dem"?"⛰ Corriger avec l'IGN (plus précis en France)":"⛰ Corriger le dénivelé (modèle de terrain)";$("#rdDel").style.display=ST.demo?"none":"";
-  requestAnimationFrame(()=>{if(hasT)mapView($("#rdMap"),runPts(r),{h:Math.min(380,Math.round(innerHeight*0.45)),kms:runKms(r)});else{$("#rdMap").className="";$("#rdMap").style.height="";$("#rdMap").innerHTML='<div class="card muted" style="text-align:center;padding:30px">🕶 Trace entièrement masquée (sortie plus courte que la zone incognito).</div>'}
+  requestAnimationFrame(()=>{if(hasT){const v=runSpd(r);mapView($("#rdMap"),v.pts,{h:Math.min(380,Math.round(innerHeight*0.45)),kms:runKms(r),spd:v.spd})}else{$("#rdMap").className="";$("#rdMap").style.height="";$("#rdMap").innerHTML='<div class="card muted" style="text-align:center;padding:30px">🕶 Trace entièrement masquée (sortie plus courte que la zone incognito).</div>'}
     const pr=runProfile(r),al=pr.filter(p=>p.al!=null);
     if(al.length>2){$("#rdElevBox").style.display="";lineChart($("#rdElev"),[{name:"Altitude",color:"#c98500",pts:al.map(p=>[Math.round(p.d)/1000,Math.round(p.al)])}],{h:170,unit:"m",ymin:Math.floor(Math.min(...al.map(p=>p.al))/10)*10-10,xfmt:x=>x.toFixed(1).replace(".",",")+" km",tfmt:x=>"Km "+x.toFixed(2).replace(".",",")})}else $("#rdElevBox").style.display="none";
     const hp=pr.filter(p=>p.hr);if(hp.length>2){$("#rdHrBox").style.display="";lineChart($("#rdHr"),[{name:"FC",color:"#e66767",pts:hp.map(p=>[Math.round(p.d)/1000,p.hr])}],{h:170,xfmt:x=>x.toFixed(1).replace(".",",")+" km",tfmt:x=>"Km "+x.toFixed(2).replace(".",",")})}else $("#rdHrBox").style.display="none";
@@ -2374,7 +2417,7 @@ async function runDEM(){const r=RUNV;if(!r)return;const b=$("#rdDem");const lbl=
 /* ---- Liste des sorties & écran de départ ---- */
 function runsOf(h){return h.filter(isOut)}
 function renderRuns(){const c=runCfg();
-  document.querySelectorAll('input[name=rtype]').forEach(i=>i.checked=i.value===c.type);$("#rEbikeRow").style.display=c.type==="bike"?"":"none";$("#rEbike").checked=!!c.ebike;$("#rIncog").value=c.incog;$("#rVoice").checked=c.voice;$("#rAuto").checked=c.autopause;$("#rBase").value=c.base;$("#rDem").value=c.dem;
+  document.querySelectorAll('input[name=rtype]').forEach(i=>i.checked=i.value===c.type);$("#rEbikeRow").style.display=c.type==="bike"?"":"none";$("#rEbike").checked=!!c.ebike;$("#rIncog").value=c.incog;$("#rPing").value=c.ping;$("#rVoice").checked=c.voice;$("#rAuto").checked=c.autopause;$("#rBase").value=c.base;$("#rDem").value=c.dem;
   const ns=geoSupport();$("#rEnv").textContent=ns?"⚠ "+ns:"✓ GPS disponible dans ce navigateur (l'autorisation te sera demandée au départ ; elle est bloquée dans la page claude.ai).";$("#rEnv").className="hrenv "+(ns?"bad":"ok");
   const rs=runsOf(store.get("history",[]));const box=$("#runList");
   const tot=rs.reduce((a,r)=>a+r.dist,0);$("#runTot").textContent=rs.length?rs.length+" sortie"+(rs.length>1?"s":"")+" · "+fmtKm(tot)+" km au total":"";
@@ -2382,6 +2425,7 @@ function renderRuns(){const c=runCfg();
   box.querySelectorAll(".runc").forEach(e=>e.onclick=()=>openRun(+e.dataset.d))}
 document.querySelectorAll('input[name=rtype]').forEach(i=>i.onchange=()=>{runCfg().type=i.value;saveSettings();$("#rEbikeRow").style.display=i.value==="bike"?"":"none"});
 $("#rEbike").onchange=e=>{runCfg().ebike=e.target.checked;saveSettings()};$("#rIncog").onchange=e=>{const v=Math.round(+e.target.value);if(v>=1&&v<=30){runCfg().incog=v;saveSettings()}else{e.target.value=runCfg().incog;toast("Entre 1 et 30 minutes.")}};
+$("#rPing").onchange=e=>{const v=+e.target.value;if(v>=0.5&&v<=30){runCfg().ping=v;saveSettings()}else{e.target.value=runCfg().ping;toast("Entre 0,5 et 30 minutes.")}};
 $("#rVoice").onchange=e=>{runCfg().voice=e.target.checked;saveSettings()};$("#rAuto").onchange=e=>{runCfg().autopause=e.target.checked;saveSettings()};$("#rBase").onchange=e=>{runCfg().base=e.target.value;saveSettings()};$("#rDem").onchange=e=>{runCfg().dem=e.target.value;saveSettings()};
 $("#runGo").onclick=()=>runStart(false);$("#runGoIncog").onclick=()=>runStart(true);$("#rlPause").onclick=runPause;$("#rlStop").onclick=e=>confirm2(e.currentTarget,runFinish);
 $("#rdClose").onclick=closeRun;
